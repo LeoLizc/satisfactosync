@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -11,22 +12,40 @@ from .errors import SyncError
 from .journal import replace_with_retry
 
 
-def _home(variable: str) -> Path:
+def _home(variable: str, xdg_var: str, xdg_default: str) -> Path:
+    """Carpeta de la app: %APPDATA%/%LOCALAPPDATA% en Windows, XDG en Linux."""
     if root := os.environ.get("SATISFACTOSYNC_HOME"):  # para pruebas
         return Path(root) / variable.lower()
-    return Path(os.environ[variable]) / "SatisfactoSync"
+    if sys.platform == "win32":
+        return Path(os.environ[variable]) / "SatisfactoSync"
+    base = os.environ.get(xdg_var) or str(Path.home() / xdg_default)
+    return Path(base) / "SatisfactoSync"
 
 
-def config_path() -> Path:
-    return _home("APPDATA") / "config.json"
+def config_dir() -> Path:
+    return _home("APPDATA", "XDG_CONFIG_HOME", ".config")
 
 
 def data_dir() -> Path:
-    return _home("LOCALAPPDATA")
+    return _home("LOCALAPPDATA", "XDG_DATA_HOME", ".local/share")
+
+
+def config_path() -> Path:
+    return config_dir() / "config.json"
+
+
+def secrets_dir() -> Path:
+    """Tokens cuando no se usa el llavero del sistema (Linux, modo archivo)."""
+    return config_dir() / "secrets"
 
 
 def save_root() -> Path:
-    return Path(os.environ["LOCALAPPDATA"]) / "FactoryGame" / "Saved" / "SaveGames"
+    if override := os.environ.get("SATISFACTOSYNC_SAVE_ROOT"):  # para pruebas o rutas raras
+        return Path(override)
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"]) / "FactoryGame" / "Saved" / "SaveGames"
+    from .linuxutil import steam_save_root  # prefijo de Proton de Satisfactory
+    return steam_save_root()
 
 
 def account_dirs(root: Path | None = None) -> list[Path]:

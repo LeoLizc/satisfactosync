@@ -1,6 +1,7 @@
 """Ventana de la aplicación (tkinter)."""
 from __future__ import annotations
 
+import sys
 import time
 import tkinter as tk
 from pathlib import Path
@@ -15,12 +16,12 @@ from .service import Service, Snapshot
 
 BG, CARD, INK, MUTED = "#f4f3f0", "#ffffff", "#26241f", "#6b675e"
 ACCENT, OK, WARN, LINE = "#b4540a", "#2f6f3e", "#9a3412", "#dedbd3"
-FONT = "Segoe UI"
+FONT = "Segoe UI" if sys.platform == "win32" else "Noto Sans"
 _scale = 1.0
 
 
 def px(n: int) -> int:
-    """Ajusta una medida a la escala de pantalla de Windows."""
+    """Ajusta una medida a la escala de pantalla."""
     return round(n * _scale)
 
 
@@ -134,8 +135,8 @@ class Setup(tk.Frame):
                 except ValueError as e:
                     raise SyncError(str(e)) from e
                 member = grp.create_group(backend, v["group"], v["name"])
-            from . import winutil
-            winutil.save_token(repo, token)
+            from . import sysutil
+            sysutil.save_token(repo, token)
             self.config_.repo, self.config_.member_id = repo, member
             self.config_.save_dir = str(folder)
             self.config_.save()
@@ -183,14 +184,19 @@ class Main(tk.Frame):
         self.list.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(win, width=e.width))
         self.canvas.bind_all("<MouseWheel>", self._wheel)
+        self.canvas.bind_all("<Button-4>", lambda e: self._scroll(-1))  # rueda en X11/Linux
+        self.canvas.bind_all("<Button-5>", lambda e: self._scroll(1))
         self.pack(fill="both", expand=True)
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._draw()
         self._pump()
 
-    def _wheel(self, e):
+    def _scroll(self, units: int):
         if self.list.winfo_height() > self.canvas.winfo_height():
-            self.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+            self.canvas.yview_scroll(units, "units")
+
+    def _wheel(self, e):
+        self._scroll(-1 if e.delta > 0 else 1)
 
     # --- eventos del servicio -------------------------------------------------------
     def _pump(self):
