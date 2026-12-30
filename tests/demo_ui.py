@@ -45,7 +45,7 @@ def build():
 
 
 def shot(win, path):
-    """Captura solo esta ventana, aunque otra la tape."""
+    """Captura solo esta ventana, aunque otra la tape (solo Windows)."""
     import ctypes
     from PIL import Image
     win.update()
@@ -68,6 +68,9 @@ def shot(win, path):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.platform != "win32":
+        print("Las capturas de demostración (con argumento) solo están implementadas en Windows.")
+        sys.exit(2)
     root = tk.Tk()
     root.title("SatisfactoSync (demostración)")
     ui.style(root)

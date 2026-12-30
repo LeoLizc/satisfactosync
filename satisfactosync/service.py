@@ -1,6 +1,7 @@
 """Une motor, grupo y vigilancia, y ejecuta todo fuera del hilo de la ventana."""
 from __future__ import annotations
 
+import os
 import queue
 import threading
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Callable
 
 from . import config as cfg
 from . import group as grp
+from . import sysutil
 from .backend import Backend, GitHubBackend
 from .engine import Engine
 from .errors import SyncError
@@ -16,6 +18,37 @@ from .journal import Journal
 from .model import Lock, World
 from .store import SaveStore
 from .watcher import Watcher
+
+
+def invite_from_env() -> str | None:
+    """Código de invitación en SATISFACTOSYNC_INVITE o en el archivo de SATISFACTOSYNC_INVITE_FILE."""
+    code = os.environ.get("SATISFACTOSYNC_INVITE", "").strip()
+    if not code:
+        path = os.environ.get("SATISFACTOSYNC_INVITE_FILE", "").strip()
+        if path:
+            try:
+                code = Path(path).read_text("utf-8").strip()
+            except OSError:
+                code = ""
+    return code or None
+
+
+def join_with_code(code: str, save_dir: str | Path | None = None, *,
+                   config: cfg.Config | None = None, backend_factory=GitHubBackend) -> cfg.Config:
+    """Lo mismo que el primer uso con «Tengo un código de invitación», sin ventana."""
+    inv = grp.Invite.decode(code)
+    grp.check_member(grp.load_group(backend_factory(inv.repo, inv.token)), inv.member_id)
+    folder = Path(save_dir) if save_dir else None
+    if folder is None or not folder.is_dir():
+        dirs = cfg.account_dirs()
+        if not dirs:
+            raise SyncError("No encontré la carpeta de guardados; abre Satisfactory una vez")
+        folder = dirs[0]
+    config = config or cfg.Config.load()
+    sysutil.save_token(inv.repo, inv.token)
+    config.repo, config.member_id, config.save_dir = inv.repo, inv.member_id, str(folder)
+    config.save()
+    return config
 
 
 @dataclass
@@ -145,7 +178,7 @@ class Service:
 
     @staticmethod
     def save_token(repo: str, token: str) -> None:
-        from . import winutil
-        winutil.save_token(repo, token)
+        from . import sysutil
+        sysutil.save_token(repo, token)
 
     make_backend = staticmethod(GitHubBackend)

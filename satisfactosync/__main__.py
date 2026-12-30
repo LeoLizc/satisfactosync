@@ -1,13 +1,14 @@
 import ctypes
+import os
 import sys
 import tkinter as tk
 from tkinter import messagebox
 
 from satisfactosync import config as cfg
-from satisfactosync import ui, winutil
+from satisfactosync import sysutil, ui
 from satisfactosync.backend import GitHubBackend
 from satisfactosync.errors import AuthError, SyncError
-from satisfactosync.service import Service
+from satisfactosync.service import Service, invite_from_env, join_with_code
 
 
 def self_check(out: str) -> int:
@@ -20,8 +21,8 @@ def self_check(out: str) -> int:
     except SyncError as e:
         result = f"error: {e}"
     with open(out, "w", encoding="utf-8") as f:
-        f.write(f"{result}\nprocesos: {len(winutil.process_names())}\n"
-                f"build: {winutil.installed_build()}\n")
+        f.write(f"{result}\nprocesos: {len(sysutil.process_names())}\n"
+                f"build: {sysutil.installed_build()}\n")
     return 0
 
 
@@ -35,7 +36,7 @@ def main() -> int:
     root = tk.Tk()
     root.title("SatisfactoSync")
     ui.style(root)
-    instance = winutil.claim_single_instance()
+    instance = sysutil.claim_single_instance()
     if not instance:
         root.withdraw()
         messagebox.showinfo("SatisfactoSync", "La aplicación ya está abierta.")
@@ -47,15 +48,31 @@ def main() -> int:
     def start():
         nonlocal notifier
         config = cfg.Config.load()
-        token = winutil.load_token(config.repo) if config.ready else None
+        token = sysutil.load_token(config.repo) if config.ready else None
+        if not token and (code := invite_from_env()):
+            # Configuración automática con el código guardado en el entorno.
+            try:
+                config = join_with_code(code, os.environ.get("SATISFACTOSYNC_SAVE_DIR") or None)
+                token = sysutil.load_token(config.repo)
+                if not token:
+                    raise SyncError("No se pudo guardar el token")
+            except (SyncError, OSError) as e:
+                root.after(300, lambda e=e: messagebox.showwarning(
+                    "SatisfactoSync", f"No pude usar el código de invitación guardado: {e}"))
+                config = cfg.Config.load()
+                token = sysutil.load_token(config.repo) if config.ready else None
         if not token:
             ui.Setup(root, config, start).pack(fill="both", expand=True)
             return
         service = Service(config, GitHubBackend(config.repo, token),
-                          game_running=winutil.game_running, launch_game=winutil.launch_game)
+                          game_running=sysutil.game_running, launch_game=sysutil.launch_game)
         root.update_idletasks()
-        notifier = notifier or winutil.Notifier(int(root.wm_frame(), 16))
-        ui.Main(root, service, notifier.show, winutil.installed_build())
+        try:  # en Windows es el HWND; en Linux no se necesita
+            frame = int(root.wm_frame(), 16)
+        except (ValueError, TypeError):
+            frame = None
+        notifier = notifier or sysutil.Notifier(frame)
+        ui.Main(root, service, notifier.show, sysutil.installed_build())
         service.run()
 
     try:
